@@ -1,0 +1,138 @@
+#!/usr/bin/env bash
+# toma — a imagem aparece no terminal com efeito de chuva ASCII.
+# Não precisa de nada instalado: só bash e awk.
+
+VEL="${TOMA_VEL:-0.03}"
+LINHAS=$(tput lines 2>/dev/null || echo 24)
+
+limpar() { printf '\033[0m\033[?25h'; }
+trap limpar EXIT INT TERM
+
+ANIM=1
+if [ "$LINHAS" -lt 36 ]; then
+  # janela pequena: mostra sem animação para não cortar a imagem
+  ANIM=0
+fi
+[ "$VEL" = "0" ] && ANIM=0
+[ -n "${TOMA_ANIM:-}" ] && ANIM="$TOMA_ANIM"
+
+awk -v W=56 -v H=35 -v DELAY="$VEL" -v ANIM="$ANIM" '
+{ art[NR] = $0 }
+END {
+  srand()
+  ramp = " .:-=+*#%@"
+  split("0 22 22 28 28 34 40 46 46 82 118", CT, " ")
+  noise = "01#@%&*+=-<>[]{}/\\|!?$abcdefz"
+  nl = length(noise)
+  TRAIL = 5
+
+  maxd = 0
+  for (c = 1; c <= W; c++) {
+    d[c] = int(rand() * 14)
+    if (d[c] > maxd) maxd = d[c]
+  }
+
+  printf "\033[2J\033[?25l"
+
+  if (!ANIM) { maxd = -H - TRAIL - 2 }
+
+  # ---- fase 1: chuva que vai pintando a imagem de cima para baixo ----
+  for (t = 0; t <= maxd + H + TRAIL + 1; t++) {
+    out = "\033[H"
+    for (r = 1; r <= H; r++) {
+      last = -1
+      line = ""
+      for (c = 1; c <= W; c++) {
+        h = t - d[c]
+        ch = " "; col = -1
+        if (r < h - TRAIL) {
+          ch = substr(art[r], c, 1)
+          if (ch == "" || ch == " ") { ch = " " }
+          else { col = CT[index(ramp, ch)] }
+        } else if (r <= h) {
+          ch = substr(noise, int(rand() * nl) + 1, 1)
+          if (r == h) col = 231
+          else if (r > h - 2) col = 118
+          else col = 34
+        }
+        if (ch == " ") { line = line " " }
+        else {
+          if (col != last) { line = line "\033[38;5;" col "m"; last = col }
+          line = line ch
+        }
+      }
+      out = out line "\033[0m\033[K\n"
+    }
+    printf "%s", out
+    fflush()
+    if (ANIM) system("sleep " DELAY)
+  }
+
+  # ---- fase 2: pequeno glitch a assentar ----
+  for (g = (ANIM ? 6 : 0); g >= 0; g--) {
+    prob = g / 22
+    out = "\033[H"
+    for (r = 1; r <= H; r++) {
+      last = -1
+      line = ""
+      for (c = 1; c <= W; c++) {
+        ch = substr(art[r], c, 1)
+        if (ch == "") ch = " "
+        col = -1
+        if (ch != " ") col = CT[index(ramp, ch)]
+        if (rand() < prob) {
+          ch = substr(noise, int(rand() * nl) + 1, 1)
+          col = 231
+        }
+        if (ch == " ") { line = line " " }
+        else {
+          if (col != last) { line = line "\033[38;5;" col "m"; last = col }
+          line = line ch
+        }
+      }
+      out = out line "\033[0m\033[K\n"
+    }
+    printf "%s", out
+    fflush()
+    if (ANIM) system("sleep 0.05")
+  }
+
+  printf "\033[0m\033[?25h\n"
+}
+' <<'FIM_DA_ARTE'
+                         .::::.....
+                      .--:===+=+--:-::.
+                     :=::+%%@@%%##*=. .--.
+                  .--=:+@@@%%@@@%@@@%=  -+:
+                  :-+=*@@%@@@@@@%@@@@@*  :+-
+                   -=+@@@@@@%@@%%@@@%%@+  :+:
+                   .=+%@@%@@@@@@@@%@@@#* .::
+                    -..==::-*##*-==+#%#:.-.
+                    ..+%*-:= ..::--+-..**-
+                     :*##*++=@#+#**%*-*#+.
+                  .. :@*##--@@@#=+#**#@@=
+                .*@*-:+:#+*%***#%#*%#@#+:
+               -@@*#@#-==.-+==+=+*-#%@: ::
+              =@@%%@%*%*+%%#--=*%@%@@- .:=:.:.
+          .:.#=+*@%%%@@#++@@##%@@%%%+: :-:=...:.....
+       .---:.*%*=@#-%**@%--+#@####**+ .:-:-- :  :  ..:
+     .+-::   #@#%%@%@%%@+-#.-+#%*=-+. ..-:-:.: :=   .::
+    .*=:::  -@#=@%@@@@@#  .::=--++.  ...: ..-. ..-= ..:.
+   .+=:-=.. .%**@%@@@@#.::.:++.*#.  .::::::==-  -:   .:.
+   .+--.-::..%%%%%@%@%.:===-+#-=  :-=====:::.-- --  :. :
+    ++:-::. +@@@@@@@@: .::---:-  -====--:.  .-. -- .. .:
+    .+::--: #@@@@%@@%...   ..:..:::::.    ...=  +:  ...-
+    .++::. -%#@@@%%@*  .   ::-.-:.  ..   .: ...+.   .-.:
+    :@%#%-+*%%@@%%%@=      :::-:-:      ..    .-..   .:.
+    =@%*:+%:%@%%%@@*=:     .:..-::          .-..-..  --
+   :*%%++@%=-@@@@%++%=::.   . .--.          ...: :. ...
+.=+%#%**@#*@-=#+==#@@+:*%*-.  :::                :. ..:
+=--*#=-%%*%@@*-=#@@%@*:+@@@%+. ..:: ...              ..
+:=+-- =%#%%%*-:@@%%%@*-@@@@@@+ :.:#-.......          :
+.-:  .+==-::.. .+@@@@-.=+###*. :..--.   ....         .
+ : . .=-.   ..:..:+*- ..   :-.....-.                ..
+  ...-:-:.      .      ..:-=.... :=:-:..            :
+    .-. ..              ...    .  . ...            ..
+     ::.                                           :
+      ::...                                       .:
+FIM_DA_ARTE
